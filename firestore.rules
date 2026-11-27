@@ -1,0 +1,481 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'kingini1818@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isDepartmentStaffFor(dept) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/department_staff/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/department_staff/$(request.auth.uid)).data.department == dept;
+    }
+
+    function isAnyDepartmentStaff() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/department_staff/$(request.auth.uid));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(val, maxSize) {
+      return val is list &&
+             val.size() <= maxSize &&
+             (val.size() == 0 || val[0] is string);
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.fullName, 2, 80) &&
+             isBoundedString(data.admissionNumber, 0, 30) &&
+             isBoundedString(data.department, 2, 80) &&
+             isBoundedString(data.semester, 0, 20) &&
+             isBoundedString(data.email, 3, 120) &&
+             isBoundedString(data.phone, 0, 25) &&
+             (!('photoBase64' in data) || isBoundedString(data.photoBase64, 0, 120000)) &&
+             data.role in ['student', 'staff', 'admin'] &&
+             (!('assignedDepartment' in data) || isBoundedString(data.assignedDepartment, 0, 80));
+    }
+
+    function isValidAdminRole(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.email, 3, 120) &&
+             isBoundedString(data.fullName, 2, 80) &&
+             isBoundedString(data.grantedBy, 1, 128);
+    }
+
+    function isValidDepartmentStaffRole(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.email, 3, 120) &&
+             isBoundedString(data.fullName, 2, 80) &&
+             isBoundedString(data.department, 2, 80);
+    }
+
+    function isValidComplaint(data) {
+      return isBoundedString(data.trackingCode, 5, 30) &&
+             isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.studentName, 1, 80) &&
+             isBoundedString(data.studentEmail, 0, 120) &&
+             data.anonymousReporting is bool &&
+             isBoundedString(data.title, 5, 120) &&
+             isBoundedString(data.category, 2, 80) &&
+             isBoundedString(data.department, 2, 80) &&
+             isBoundedString(data.assignedDepartment, 2, 80) &&
+             isBoundedString(data.building, 2, 80) &&
+             isBoundedString(data.floorOrRoom, 1, 50) &&
+             isBoundedString(data.description, 10, 2000) &&
+             data.priority in ['Low', 'Medium', 'High', 'Urgent'] &&
+             data.status in ['Submitted', 'Under Review', 'Assigned', 'In Progress', 'Waiting for Information', 'Resolved', 'Closed', 'Reopened'] &&
+             isBoundedString(data.noticedAtText, 1, 60) &&
+             (!('attachmentName' in data) || isBoundedString(data.attachmentName, 0, 120)) &&
+             (!('attachmentBase64' in data) || isBoundedString(data.attachmentBase64, 0, 120000)) &&
+             (!('resolutionSummary' in data) || isBoundedString(data.resolutionSummary, 0, 1000)) &&
+             isValidStringList(data.staffUids, 20) &&
+             data.feedbackSubmitted is bool;
+    }
+
+    function isValidComplaintUpdate(data) {
+      return isBoundedString(data.complaintId, 1, 128) &&
+             isBoundedString(data.authorId, 1, 128) &&
+             isBoundedString(data.authorName, 1, 80) &&
+             data.authorRole in ['student', 'staff', 'admin'] &&
+             isBoundedString(data.message, 1, 1000) &&
+             (!('statusChange' in data) || isBoundedString(data.statusChange, 0, 50)) &&
+             data.internalOnly is bool &&
+             isBoundedString(data.complaintOwnerId, 1, 128) &&
+             isBoundedString(data.assignedDepartment, 2, 80) &&
+             isValidStringList(data.staffUids, 20);
+    }
+
+    function isValidTaxonomyConfig(data) {
+      return isBoundedString(data.name, 2, 80) &&
+             isBoundedString(data.description, 0, 300) &&
+             data.activeFlag is bool &&
+             data.scope == 'campus';
+    }
+
+    function isValidSuggestion(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.studentName, 1, 80) &&
+             isBoundedString(data.category, 2, 80) &&
+             isBoundedString(data.title, 4, 120) &&
+             isBoundedString(data.description, 10, 1500) &&
+             data.status in ['Pending Review', 'Under Consideration', 'Approved', 'Implemented', 'Declined'] &&
+             (!('adminComment' in data) || isBoundedString(data.adminComment, 0, 1000));
+    }
+
+    function isValidNotification(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.title, 2, 120) &&
+             isBoundedString(data.message, 2, 500) &&
+             data.type in ['complaint_submitted', 'complaint_reviewed', 'complaint_assigned', 'status_changed', 'complaint_resolved', 'info_requested', 'suggestion_reviewed', 'announcement'] &&
+             (!('relatedId' in data) || isBoundedString(data.relatedId, 0, 128)) &&
+             data.readFlag is bool;
+    }
+
+    function isValidAnnouncement(data) {
+      return isBoundedString(data.title, 3, 120) &&
+             isBoundedString(data.message, 5, 1500) &&
+             data.priority in ['Normal', 'Important', 'Urgent'] &&
+             isBoundedString(data.postedBy, 1, 80) &&
+             data.scope == 'campus';
+    }
+
+    function isValidFeedback(data) {
+      return isBoundedString(data.complaintId, 1, 128) &&
+             isBoundedString(data.trackingCode, 5, 30) &&
+             isBoundedString(data.userId, 1, 128) &&
+             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+             isBoundedString(data.comment, 0, 600);
+    }
+
+    // --- 1. USER PROFILES ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       (request.auth.uid == userId || isAdmin()) &&
+                       incoming().userId == userId &&
+                       (incoming().role == 'student' || isAdmin()) &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'admissionNumber', 'department', 'semester', 'email', 'phone', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'fullName', 'admissionNumber', 'department', 'semester', 'email', 'phone', 'photoBase64', 'role', 'assignedDepartment', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (request.auth.uid == userId &&
+                          incoming().role == existing().role &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'admissionNumber', 'department', 'semester', 'phone', 'photoBase64', 'updatedAt'])) ||
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'admissionNumber', 'department', 'semester', 'phone', 'photoBase64', 'role', 'assignedDepartment', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 2. ADMINS & DEPARTMENT STAFF ROLES ---
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'email', 'fullName', 'grantedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'fullName', 'grantedBy', 'createdAt']) &&
+                       isValidAdminRole(incoming()) &&
+                       isValidTimestamp(incoming().createdAt);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /department_staff/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'email', 'fullName', 'department', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'fullName', 'department', 'createdAt', 'updatedAt']) &&
+                       isValidDepartmentStaffRole(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+      allow update: if isAdmin() &&
+                       isValidId(userId) &&
+                       isValidDepartmentStaffRole(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'department', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 3. COMPLAINTS & UPDATES ---
+    match /complaints/{complaintId} {
+      allow get: if isSignedIn() &&
+                    isValidId(complaintId) &&
+                    (existing().userId == request.auth.uid ||
+                     isAdmin() ||
+                     isDepartmentStaffFor(existing().assignedDepartment) ||
+                     request.auth.uid in existing().staffUids);
+
+      allow list: if isSignedIn() &&
+                     (resource.data.userId == request.auth.uid ||
+                      isBootstrappedAdmin() ||
+                      request.auth.uid in resource.data.staffUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(complaintId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'Submitted' &&
+                       incoming().feedbackSubmitted == false &&
+                       incoming().keys().hasAll(['trackingCode', 'userId', 'studentName', 'studentEmail', 'anonymousReporting', 'title', 'category', 'department', 'assignedDepartment', 'building', 'floorOrRoom', 'description', 'priority', 'status', 'noticedAtText', 'staffUids', 'feedbackSubmitted', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['trackingCode', 'userId', 'studentName', 'studentEmail', 'anonymousReporting', 'title', 'category', 'department', 'assignedDepartment', 'building', 'floorOrRoom', 'description', 'priority', 'status', 'noticedAtText', 'attachmentName', 'attachmentBase64', 'resolutionSummary', 'staffUids', 'feedbackSubmitted', 'createdAt', 'updatedAt']) &&
+                       isValidComplaint(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       isValidId(complaintId) &&
+                       isValidComplaint(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().trackingCode == existing().trackingCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       (
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['assignedDepartment', 'status', 'priority', 'resolutionSummary', 'staffUids', 'updatedAt'])) ||
+                         (isDepartmentStaffFor(existing().assignedDepartment) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionSummary', 'updatedAt'])) ||
+                         (existing().userId == request.auth.uid &&
+                          existing().status != 'Closed' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'updatedAt'])) ||
+                         (existing().userId == request.auth.uid &&
+                          (existing().status == 'Resolved' || existing().status == 'Closed') &&
+                          incoming().status == 'Reopened' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (existing().userId == request.auth.uid &&
+                          (existing().status == 'Resolved' || existing().status == 'Closed') &&
+                          incoming().feedbackSubmitted == true &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['feedbackSubmitted', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(complaintId);
+
+      match /updates/{updateId} {
+        allow get: if isSignedIn() &&
+                      isValidId(complaintId) &&
+                      isValidId(updateId) &&
+                      ((existing().complaintOwnerId == request.auth.uid && existing().internalOnly == false) ||
+                       isAdmin() ||
+                       isDepartmentStaffFor(existing().assignedDepartment) ||
+                       request.auth.uid in existing().staffUids);
+
+        allow list: if isSignedIn() &&
+                       ((resource.data.complaintOwnerId == request.auth.uid && resource.data.internalOnly == false) ||
+                        isBootstrappedAdmin() ||
+                        request.auth.uid in resource.data.staffUids);
+
+        allow create: if isSignedIn() &&
+                         isValidId(complaintId) &&
+                         isValidId(updateId) &&
+                         incoming().complaintId == complaintId &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().keys().hasAll(['complaintId', 'authorId', 'authorName', 'authorRole', 'message', 'internalOnly', 'complaintOwnerId', 'assignedDepartment', 'staffUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['complaintId', 'authorId', 'authorName', 'authorRole', 'message', 'statusChange', 'internalOnly', 'complaintOwnerId', 'assignedDepartment', 'staffUids', 'createdAt']) &&
+                         isValidComplaintUpdate(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         exists(/databases/$(database)/documents/complaints/$(complaintId)) &&
+                         incoming().complaintOwnerId == get(/databases/$(database)/documents/complaints/$(complaintId)).data.userId &&
+                         (
+                           (incoming().authorRole == 'student' &&
+                            incoming().internalOnly == false &&
+                            incoming().complaintOwnerId == request.auth.uid) ||
+                           (incoming().authorRole == 'admin' && isAdmin()) ||
+                           (incoming().authorRole == 'staff' &&
+                            isDepartmentStaffFor(get(/databases/$(database)/documents/complaints/$(complaintId)).data.assignedDepartment))
+                         );
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(complaintId) && isValidId(updateId);
+      }
+    }
+
+    // --- 4. DEPARTMENTS & CATEGORIES ---
+    match /departments/{departmentId} {
+      allow get: if isSignedIn() && isValidId(departmentId);
+      allow list: if isSignedIn() && resource.data.scope == 'campus';
+      allow create: if isAdmin() &&
+                       isValidId(departmentId) &&
+                       incoming().keys().hasAll(['name', 'description', 'activeFlag', 'scope', 'createdAt']) &&
+                       incoming().keys().hasOnly(['name', 'description', 'activeFlag', 'scope', 'createdAt']) &&
+                       isValidTaxonomyConfig(incoming()) &&
+                       isValidTimestamp(incoming().createdAt);
+      allow update: if isAdmin() &&
+                       isValidId(departmentId) &&
+                       isValidTaxonomyConfig(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'activeFlag']);
+      allow delete: if isAdmin() && isValidId(departmentId);
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isSignedIn() && isValidId(categoryId);
+      allow list: if isSignedIn() && resource.data.scope == 'campus';
+      allow create: if isAdmin() &&
+                       isValidId(categoryId) &&
+                       incoming().keys().hasAll(['name', 'description', 'activeFlag', 'scope', 'createdAt']) &&
+                       incoming().keys().hasOnly(['name', 'description', 'activeFlag', 'scope', 'createdAt']) &&
+                       isValidTaxonomyConfig(incoming()) &&
+                       isValidTimestamp(incoming().createdAt);
+      allow update: if isAdmin() &&
+                       isValidId(categoryId) &&
+                       isValidTaxonomyConfig(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'activeFlag']);
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // --- 5. SUGGESTIONS ---
+    match /suggestions/{suggestionId} {
+      allow get: if isSignedIn() && isValidId(suggestionId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(suggestionId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'Pending Review' &&
+                       incoming().keys().hasAll(['userId', 'studentName', 'category', 'title', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'studentName', 'category', 'title', 'description', 'status', 'adminComment', 'createdAt', 'updatedAt']) &&
+                       isValidSuggestion(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isAdmin() &&
+                       isValidId(suggestionId) &&
+                       isValidSuggestion(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminComment', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(suggestionId);
+    }
+
+    // --- 6. NOTIFICATIONS ---
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       incoming().readFlag == false &&
+                       incoming().keys().hasAll(['userId', 'title', 'message', 'type', 'readFlag', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'message', 'type', 'relatedId', 'readFlag', 'createdAt']) &&
+                       isValidNotification(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       (
+                         (incoming().userId == request.auth.uid && incoming().type == 'complaint_submitted') ||
+                         isAdmin() ||
+                         isAnyDepartmentStaff()
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['readFlag']);
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // --- 7. ANNOUNCEMENTS ---
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId);
+      allow list: if isSignedIn() && resource.data.scope == 'campus';
+
+      allow create: if isAdmin() &&
+                       isValidId(announcementId) &&
+                       incoming().keys().hasAll(['title', 'message', 'priority', 'postedBy', 'scope', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'priority', 'postedBy', 'scope', 'createdAt']) &&
+                       isValidAnnouncement(incoming()) &&
+                       isValidTimestamp(incoming().createdAt);
+
+      allow update: if isAdmin() &&
+                       isValidId(announcementId) &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'priority']);
+
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // --- 8. FEEDBACK RATINGS ---
+    match /feedback/{feedbackId} {
+      allow get: if isSignedIn() && isValidId(feedbackId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(feedbackId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['complaintId', 'trackingCode', 'userId', 'rating', 'comment', 'createdAt']) &&
+                       incoming().keys().hasOnly(['complaintId', 'trackingCode', 'userId', 'rating', 'comment', 'createdAt']) &&
+                       isValidFeedback(incoming()) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       exists(/databases/$(database)/documents/complaints/$(incoming().complaintId)) &&
+                       get(/databases/$(database)/documents/complaints/$(incoming().complaintId)).data.userId == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(feedbackId);
+    }
+
+    // --- 9. SEQUENTIAL COUNTERS ---
+    match /counters/{counterId} {
+      allow get: if isSignedIn() && counterId == 'complaints';
+      allow create: if isSignedIn() &&
+                       counterId == 'complaints' &&
+                       incoming().count is int &&
+                       incoming().count == 1 &&
+                       incoming().keys().hasAll(['count', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['count', 'updatedAt']) &&
+                       isValidTimestamp(incoming().updatedAt);
+      allow update: if isSignedIn() &&
+                       counterId == 'complaints' &&
+                       incoming().count is int &&
+                       incoming().count == existing().count + 1 &&
+                       incoming().keys().hasAll(['count', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['count', 'updatedAt']) &&
+                       isValidTimestamp(incoming().updatedAt);
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered student, department staff, or administrator profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "fullName": { "type": "string", "description": "Full name of the user." },
+        "admissionNumber": { "type": "string", "description": "College admission number (e.g., TKM24CS001)." },
+        "department": { "type": "string", "description": "Academic or administrative department." },
+        "semester": { "type": "string", "description": "Current semester for students (e.g., S1-S8)." },
+        "email": { "type": "string", "description": "Authenticated Google email address." },
+        "phone": { "type": "string", "description": "Contact phone number." },
+        "photoBase64": { "type": "string", "description": "Optional compressed profile thumbnail." },
+        "role": { "type": "string", "enum": ["student", "staff", "admin"], "description": "Access control role." },
+        "assignedDepartment": { "type": "string", "description": "Department managed when role is staff." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "fullName", "admissionNumber", "department", "semester", "email", "phone", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Explicit administrator privilege document keyed by UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "fullName": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "fullName", "grantedBy", "createdAt"]
+    },
+    "DepartmentStaffRole": {
+      "title": "DepartmentStaffRole",
+      "description": "Department staff privilege assignment keyed by UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "fullName": { "type": "string" },
+        "department": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "fullName", "department", "createdAt", "updatedAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Campus issue or grievance reported by a student.",
+      "type": "object",
+      "properties": {
+        "trackingCode": { "type": "string", "description": "Unique complaint ID such as TKM-2026-0001." },
+        "userId": { "type": "string", "description": "UID of submitting user." },
+        "studentName": { "type": "string" },
+        "studentEmail": { "type": "string" },
+        "anonymousReporting": { "type": "boolean" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "department": { "type": "string" },
+        "assignedDepartment": { "type": "string" },
+        "building": { "type": "string" },
+        "floorOrRoom": { "type": "string" },
+        "description": { "type": "string" },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Urgent"] },
+        "status": { "type": "string", "enum": ["Submitted", "Under Review", "Assigned", "In Progress", "Waiting for Information", "Resolved", "Closed", "Reopened"] },
+        "noticedAtText": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "attachmentBase64": { "type": "string" },
+        "resolutionSummary": { "type": "string" },
+        "staffUids": { "type": "array", "description": "Denormalized staff UIDs assigned to the department." },
+        "feedbackSubmitted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackingCode", "userId", "studentName", "studentEmail", "anonymousReporting", "title", "category", "department", "assignedDepartment", "building", "floorOrRoom", "description", "priority", "status", "noticedAtText", "staffUids", "feedbackSubmitted", "createdAt", "updatedAt"]
+    },
+    "ComplaintUpdate": {
+      "title": "ComplaintUpdate",
+      "description": "Status change log, staff response, internal note, or student follow-up.",
+      "type": "object",
+      "properties": {
+        "complaintId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string", "enum": ["student", "staff", "admin"] },
+        "message": { "type": "string" },
+        "statusChange": { "type": "string" },
+        "internalOnly": { "type": "boolean" },
+        "complaintOwnerId": { "type": "string" },
+        "assignedDepartment": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["complaintId", "authorId", "authorName", "authorRole", "message", "internalOnly", "complaintOwnerId", "assignedDepartment", "staffUids", "createdAt"]
+    },
+    "DepartmentConfig": {
+      "title": "DepartmentConfig",
+      "description": "Campus department metadata.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "activeFlag": { "type": "boolean" },
+        "scope": { "type": "string", "enum": ["campus"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "activeFlag", "scope", "createdAt"]
+    },
+    "CategoryConfig": {
+      "title": "CategoryConfig",
+      "description": "Complaint category metadata.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "activeFlag": { "type": "boolean" },
+        "scope": { "type": "string", "enum": ["campus"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "activeFlag", "scope", "createdAt"]
+    },
+    "Suggestion": {
+      "title": "Suggestion",
+      "description": "Student campus improvement suggestion.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending Review", "Under Consideration", "Approved", "Implemented", "Declined"] },
+        "adminComment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "studentName", "category", "title", "description", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "In-app notification for complaint, suggestion, or announcement updates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["complaint_submitted", "complaint_reviewed", "complaint_assigned", "status_changed", "complaint_resolved", "info_requested", "suggestion_reviewed", "announcement"] },
+        "relatedId": { "type": "string" },
+        "readFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "readFlag", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Campus-wide student announcement posted by admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "priority": { "type": "string", "enum": ["Normal", "Important", "Urgent"] },
+        "postedBy": { "type": "string" },
+        "scope": { "type": "string", "enum": ["campus"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "priority", "postedBy", "scope", "createdAt"]
+    },
+    "FeedbackRating": {
+      "title": "FeedbackRating",
+      "description": "Post-resolution student satisfaction rating for a complaint.",
+      "type": "object",
+      "properties": {
+        "complaintId": { "type": "string" },
+        "trackingCode": { "type": "string" },
+        "userId": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["complaintId", "trackingCode", "userId", "rating", "comment", "createdAt"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Atomic sequential counter for complaint tracking IDs.",
+      "type": "object",
+      "properties": {
+        "count": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["count", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles scoped by UID."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Administrator privilege assignments."
+    },
+    "/department_staff/{userId}": {
+      "schema": { "$ref": "#/entities/DepartmentStaffRole" },
+      "description": "Department staff privilege assignments."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/Complaint" },
+      "description": "Student-submitted campus complaints."
+    },
+    "/complaints/{complaintId}/updates/{updateId}": {
+      "schema": { "$ref": "#/entities/ComplaintUpdate" },
+      "description": "Timeline updates, responses, and internal notes for a complaint."
+    },
+    "/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/DepartmentConfig" },
+      "description": "Admin-managed campus departments."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/CategoryConfig" },
+      "description": "Admin-managed complaint categories."
+    },
+    "/suggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/Suggestion" },
+      "description": "Student campus improvement suggestions."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-scoped notifications."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Campus announcements posted by administrators."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackRating" },
+      "description": "Student satisfaction ratings after complaint resolution."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Atomic counter for generating sequential TKM complaint IDs."
+    }
+  }
+}

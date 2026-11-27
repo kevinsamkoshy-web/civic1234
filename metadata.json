@@ -1,0 +1,6 @@
+{
+  "name": "Civic Pulse",
+  "description": "Smart Campus Issue Reporting & Student Support Portal for TKM College of Engineering",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
